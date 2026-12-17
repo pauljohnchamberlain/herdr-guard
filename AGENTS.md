@@ -1,12 +1,51 @@
 # Herdr Guard
 
-This repository contains the public Herdr Guard plugin.
+Public Herdr plugin (`com.kaizenbrands.herdr-guard`, v0.1.2, Apache-2.0) providing guarded, fail-closed external control of Herdr workspaces and tabs for coding agents. The public boundary is deliberately narrow: it invokes only registered, typed Herdr operations via the local `herdr` CLI using explicit IDs, preview-before-apply digests, proposal tokens, and pre-effect audit receipts—never private portfolio systems, shell strings, network calls, or focus-based targeting.
 
-The public boundary is deliberate: the package may invoke only registered,
-typed Herdr operations through the local Herdr CLI. It must not import private
-portfolio systems, execute shell strings, use network services, infer targets
-from focus, or store state in the checkout.
+## Tech Stack
 
-Source lives in `src/`; tests live in `test/`; manifest actions are static and
-must remain small. Runtime configuration and audit state are owned by Herdr's
-declared plugin directories.
+- **Runtime:** Node.js `>=20`, ESM (`"type": "module"`), zero runtime dependencies (`PROVENANCE.json`)
+- **Language & Types:** TypeScript `^5.7.2`, `@types/node` `^22.10.0` (`NodeNext`, strict mode)
+- **Tests:** Built-in `node --test` against compiled `dist-test/`
+- **Plugin Platform:** Herdr `>=0.8.2` (`herdr-plugin.toml`, Linux + macOS)
+- **Package Manager / CI:** `npm` (`package-lock.json`); `.github/workflows/ci.yml` runs `npm run preflight` on Ubuntu and macOS
+
+## Directory Map
+
+- `src/` — TypeScript source (`cli.ts`, `engine.ts`, `registry.ts`, `herdr.ts`, `config.ts`, `audit.ts`, `normalize.ts`, `hash.ts`, `errors.ts`, `types.ts`)
+- `test/` — CLI and engine contract/failure tests (`cli.test.ts`, `engine.test.ts`)
+- `contracts/herdr-guard-contract.json` — schema-v1 snapshot fixtures and preview/guard expectations
+- `scripts/` — verification gates (`security-check.mjs`, `validate-manifest.mjs`, `clean-install.mjs`)
+- `skills/herdr-guard/SKILL.md` — bundled agent skill resolving the plugin root via `herdr plugin list`
+- `docs/` — architecture (`architecture.md`, `architecture.svg`), `comparison.md`, `demo.txt`
+- `herdr-plugin.toml`, `PROVENANCE.json`, `SECURITY.md`, `CONTRIBUTING.md` — manifest, provenance, and security boundary docs
+
+## Commands
+
+- Full CI gate: `npm run preflight` (runs `lint`, `typecheck`, `test`, `security`, `build`, `manifest`, `clean-install`)
+- Build CLI: `npm run build` (`tsc -p tsconfig.json && chmod +x dist/cli.js`)
+- Typecheck src + tests: `npm run typecheck`
+- Run tests: `npm test`
+- Individual gates: `npm run security`, `npm run manifest`, `npm run clean-install`
+
+## Conventions
+
+- Keep strict compiler flags intact (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`) and use explicit `.js` relative imports for `NodeNext` ESM.
+- Keep runtime dependencies at zero and `"network": "none at runtime"`; keep `version` synchronized across `package.json`, `herdr-plugin.toml`, and `PROVENANCE.json`.
+- Keep manifest `[[actions]]` static and minimal (`doctor`, `operations`). Dynamic commands run through `dist/cli.js` (`doctor`, `operations`, `snapshot`, `read`, `preview`, `apply`, `reconcile`, `audit`).
+- Enforce the mutation contract: `snapshot` supplies exact target IDs; `preview` returns exact `applyArgs`, target digest, and proposal token; `apply` re-reads the target, rejects drift with `stale_target`, writes a mode-`0600` metadata-only audit receipt before executing the native effect, verifies the postcondition, and never auto-retries uncertain effects.
+- Store configuration (`HERDR_PLUGIN_CONFIG_DIR/config.json`) and bounded audit logs (`HERDR_PLUGIN_STATE_DIR`) only in Herdr's declared plugin directories—never in the repository checkout.
+
+## Workflow Rules
+
+- Add or update contract and failure tests in `test/` (and `contracts/herdr-guard-contract.json` when changing operation semantics) for every behavior change.
+- Run `npm run preflight` and confirm zero errors before shipping; explain security impact in the PR per [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Gotchas / Do-Not
+
+- **`npm run security` scans docs and tests too:** `scripts/security-check.mjs` rejects `child_process.exec(`, `execSync(`, `eval(`, `Function(`, `curl `, `wget `, and `https://` anywhere under `src/`, `test/`, `skills/`, `docs/`, or `contracts/`—including inside comments or Markdown URLs in those directories.
+- **Fail closed without Herdr session context:** Dynamic commands require `HERDR_ENV=1` and `HERDR_SOCKET_PATH` and must fail closed when absent; never attach to an implicit focused or default session.
+- **Guardrails on destructive operations:** `workspace.close` and `tab.close` must refuse focused targets, protected labels (`^Herdr Manager$`, `^herdr-manager$`), the last tab, and targets containing active agents or native sessions. Malformed config or audit failures must fail closed and never widen authority.
+- **Manifest assertions:** `scripts/validate-manifest.mjs` strictly checks `platforms = ["linux", "macos"]` and the `doctor` / `operations` action commands in `herdr-plugin.toml`.
+- **Forbidden scope:** Never import private portfolio systems, execute shell strings, add outbound network/telemetry, or add pane input, agent launching, server control, or arbitrary command execution.
+- **Packaging artifacts:** Do not commit `dist/`, `dist-test/`, or `.tgz` tarballs generated by `npm pack` / `clean-install`.
